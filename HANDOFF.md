@@ -23,7 +23,7 @@ Banas Dairy Pipeline/
 │   ├── batch_scores.csv                   # 201 scored production batches (123 TB, 78 WB)
 │   ├── daily_plant_master.csv             # 122-day plant summary (fat loss, power, steam, CIP)
 │   └── dashboard_data.json                # Aggregated KPIs, 6 bell curves & driver correlations
-└── reference_ui/
+└── dashboards/
     ├── moisture_predictor_100pct.html     # Live Predictor, Control Advisor & 100%-data replays (UI ref)
     └── golden_batch_optimizer.html        # Golden Batch, Bell Curves & Green Zones (UI ref)
 ```
@@ -123,7 +123,7 @@ $$\hat{y}_{\text{amp}} = \mu_y + \alpha \cdot (\hat{y}_{\text{raw}} - \mu_{\text
   - `15.81% – 15.92%`: **On Target** → `Hold steady`.
   - `15.92% – 16.00%`: **High Buffer (Caution)** → Advisor trims dosing downward.
   - `> 16.00%`: **Legal Breach Risk** → Urgent downward adjustment.
-- Reference implementation of the greedy coordinate search + coupled Golden anchor fallback is in `computeControlPlan()` inside `reference_ui/moisture_predictor_100pct.html`.
+- Reference implementation of the greedy coordinate search + coupled Golden anchor fallback is in `computeControlPlan()` inside `dashboards/moisture_predictor_100pct.html`.
 
 ---
 
