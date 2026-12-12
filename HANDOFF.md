@@ -1,81 +1,78 @@
-# Banas-III Butter Moisture Predictor & Golden Batch Optimization — Integration & Deployment Handoff
+# Banas-III Butter Moisture Predictor & Golden Batch Optimization — AI Agent & Engineering Handoff
 
-This repository contains the **100%-data production ML models**, **pure-NumPy training/retraining engine**, **audited historical baseline data**, and **UI/control reference** for **Banas Dairy — Butter Plant 3 (Palanpur, Gujarat)** (CBMM Lines 1 & 2, Table Butter & White Butter).
+> **Audience:** Downstream AI coding agents and backend/data engineers integrating this ML system into the existing **OG Plant Dashboard** and **30-minute live data pipeline** for **Banas Dairy — Butter Plant 3 (Palanpur, Gujarat)** (CBMM Lines 1 & 2, Table Butter & White Butter).
 
 ---
 
-## 1. Repository Structure
+## 1. Project Context & Core Design Decisions
+
+1. **Two Connected Deliverables:**
+   - **Real-Time Moisture Predictor & Two-Sided Control Advisor:** Predicts finished butter moisture % **without any live lab / LIMS input** using strictly **10 live upstream `X` parameters** (+ `is_line1`, `is_tb` mode flags), and recommends two-sided parameter adjustments around the **`15.81% – 15.92%`** Golden Target band (`15.86%` aim; `16.00%` hard FSSAI legal ceiling).
+   - **Golden Batch Optimizer:** Grades production runs ($\ge 5$ hrs) on a `0–100` composite score, defines **Operator Green Zones** across all 4 regimes (`TB_L1`, `TB_L2`, `WB_L1`, `WB_L2`), and quantifies **`₹0.96 Cr/yr`** (`18.4 t/yr` butterfat) recoverable value.
+2. **Zero Data Leakage (`X` vs `Y`):**
+   - Finished-butter outputs (`butter_temp_c`, `salt_pct`, `color`, `packing_temp`) happen *at or after* the churner exit and **must never** be passed into `X`.
+3. **100% Real Clean Data (Zero Synthetic / Duplicate Rows):**
+   - All 4 models in `models/moisture_predictor_100pct_data.json` are trained on **100% of clean plant rows** (`n = 2,578` hourly runs, `2026-08-01 to 2026-11-21`) with **zero `18×` or synthetic row duplication**.
+4. **Why Variance Amplification (`alpha`) Exists:**
+   - Tree ensembles (`RF`, `GBT`) average many trees, which shrinks extreme predictions toward the `15.78%` plant mean. Applying $\hat{y}_{\text{amp}} = \mu_y + \alpha \cdot (\hat{y}_{\text{raw}} - \mu_{\text{pred}})$ restores realistic dip/breach amplitudes (`±0.0581%` RF full-data MAE, `52.2%` $R^2$; strict unseen-day 5-fold CV MAE remains `~±0.088%`).
+   - **Production Note:** `alpha` is a post-prediction scalar stored in `live_models.amp` — it can be tuned (e.g., `1.3× – 1.5×` for conservative live alerting vs. full calibrated `1.99×`) without retraining the trees.
+
+---
+
+## 2. Repository Structure & File Roles
 
 ```text
 Banas Dairy Pipeline/
-├── HANDOFF.md                             # This integration & deployment guide
-├── requirements.txt                       # Minimal Python dependencies (numpy, pandas)
+├── HANDOFF.md                              # This AI-agent & engineering integration guide
+├── requirements.txt                        # numpy>=1.24.0, pandas>=2.0.0 (zero sklearn/pickle)
 ├── models/
-│   └── moisture_predictor_100pct_data.json # Serialized 4 ML models + amplification + Green Zones
+│   └── moisture_predictor_100pct_data.json # THE TRAINED MODEL: 4 serialized models + amp + Green Zones
 ├── src/
-│   ├── ml_models.py                       # Pure-NumPy implementations of RF, GBT, Ridge, CART
-│   ├── build_moisture_predictor_100pct.py # Full 100%-data training, CV benchmark & JSON exporter
-│   ├── run_golden_batch_analysis.py       # Batch scoring (0–100) & Golden Green Zone generator
-│   └── build_dashboard_data.py            # Dashboard JSON & 6-factor bell curve builder
+│   ├── ml_models.py                        # Pure-NumPy implementations of RF, GBT, Ridge, CART
+│   ├── build_moisture_predictor_100pct.py  # 100%-data trainer, 5-fold CV benchmark & JSON exporter
+│   ├── run_golden_batch_analysis.py        # Batch scoring (0–100) & Golden Green Zone generator
+│   └── build_dashboard_data.py             # Golden Batch dashboard JSON & 6-factor bell curve builder
 ├── data/
-│   ├── cbmm_hourly_enriched.csv           # Audited base dataset (2,695 rows; 2,652 clean)
-│   ├── golden_envelopes.csv               # Golden Green Zone ranges (TB_L1, TB_L2, WB_L1, WB_L2)
-│   ├── batch_scores.csv                   # 201 scored production batches (123 TB, 78 WB)
-│   ├── daily_plant_master.csv             # 122-day plant summary (fat loss, power, steam, CIP)
-│   └── dashboard_data.json                # Aggregated KPIs, 6 bell curves & driver correlations
+│   ├── cbmm_hourly_enriched.csv            # Audited base dataset (2,695 rows; 2,652 clean; 43 quarantined)
+│   ├── golden_envelopes.csv                # Golden Green Zone ranges (TB_L1, TB_L2, WB_L1, WB_L2)
+│   ├── batch_scores.csv                    # 201 scored production batches (123 TB, 78 WB)
+│   ├── daily_plant_master.csv              # 122-day plant summary (fat loss, power, steam, CIP)
+│   └── dashboard_data.json                 # Aggregated KPIs, 6 bell curves & driver correlations
 └── dashboards/
-    ├── moisture_predictor_100pct.html     # Live Predictor, Control Advisor & 100%-data replays (UI ref)
-    └── golden_batch_optimizer.html        # Golden Batch, Bell Curves & Green Zones (UI ref)
+    ├── moisture_predictor_100pct.html      # Reference JS: predictWith(), computeControlPlan() & 4 replays
+    └── golden_batch_optimizer.html         # Reference JS: 6 bell curves, Green Zones & batch drilldown
 ```
 
----
-
-## 2. What Is Inside `models/moisture_predictor_100pct_data.json`
-
-The JSON file is completely self-contained (zero `pickle` or `scikit-learn` version lock-in) and can be evaluated in **Python, Node.js, Go, Java, or C#** in `< 5 ms`.
-
-Top-level keys:
-- `meta`: Dataset span (`2026-08-01 to 2026-11-21`), `n_total = 2578` clean hourly rows, `trained_pct = 100` (zero duplicated or synthetic rows).
-- `bench`: Full-data fit and 5-fold date-grouped CV metrics across all 4 algorithms.
-- `replays`: 4 historical shift replays (`16 Nov #1 Golden`, `5 Sep 16.50% Breach`, `11 Nov 16.07% Breach`, `5 Nov Normal Shift`) evaluated on the 100%-trained models.
-- `live_models`:
-  - `features`: Exact ordered 15-element input vector expected by every model.
-  - `rf`: Random Forest (`45` trees, `max_depth=9`, `min_samples_leaf=4`) + `medians` imputer.
-  - `gbt`: Gradient Boosted Trees (`base`, `lr=0.075`, `75` trees, `max_depth=4`) + `medians` imputer.
-  - `ridge`: Ridge Regression (`intercept`, `coef`, `means`, `stds`, `medians`).
-  - `cart`: Decision Tree (`max_depth=7`, `min_samples_leaf=6`) + `medians` imputer.
-  - `amp`: Per-model deviation amplification parameters (`alpha`, `mu_y`, `mu_pred`).
-  - `regime_targets`: Golden Green Zone bounds (`low`, `target`, `high`, `p5`, `p95`) for `TB_L1`, `TB_L2`, `WB_L1`, `WB_L2`.
+### How to Use Each File
+- **`models/moisture_predictor_100pct_data.json` (The Trained Brain):** Load once at backend startup. Contains `live_models.rf`, `live_models.gbt`, `live_models.ridge`, `live_models.cart`, `live_models.amp`, `live_models.features`, and `live_models.regime_targets`. Can be evaluated in **Python, Node.js, Go, Java, or C#** in `< 5 ms`.
+- **`src/ml_models.py` + `src/build_moisture_predictor_100pct.py` (The Training Factory):** Run `python3 src/build_moisture_predictor_100pct.py` whenever retraining. It reads `data/cbmm_hourly_enriched.csv` and overwrites `models/moisture_predictor_100pct_data.json` using repo-relative paths.
+- **`src/run_golden_batch_analysis.py` + `src/build_dashboard_data.py` (Batch & KPI Analytics):** Optional scripts if the OG dashboard also wants to recompute `batch_scores.csv`, `golden_envelopes.csv`, and `dashboard_data.json` as new months arrive. *(Note: check/update path constants at the top of those two scripts if running them inside this repo.)*
+- **`dashboards/*.html` (Logic & UI Blueprint Only):** Do **not** deploy these HTML files directly. Extract `buildFeatureVec()`, `predictRawWith()`, `predictWith()`, and `computeControlPlan()` from `dashboards/moisture_predictor_100pct.html` into your backend/frontend.
 
 ---
 
-## 3. Live 30-Minute Inference Pipeline Integration
+## 3. Live 30-Minute Inference Pipeline Contract
 
-In production, there are **no manual UI dials** — your ingestion pipeline feeds the **10 upstream `X` tags + 2 mode flags** every 30 minutes (aggregated over the preceding 5–30 minute window using median/mean to reject single-second sensor spikes).
+In production, there are **no manual UI dials**. Every 30 minutes, your ingestion pipeline aggregates the preceding 5–30 minute window of PLC/SCADA tags (median/mean to filter single-second spikes) and calls the inference service.
 
-### 3.1 Required Input Payload (10 Upstream `X` + 2 Context Flags)
+### 3.1 Input Payload (10 Upstream `X` + 2 Mode Flags)
 
-| # | Field Key | Plant Source | Availability Tier | Sanity Bounds | Failsafe / Default |
+| # | Field Key | Plant Source | Tier | Sanity Bounds | Failsafe / Idle Rule |
 |---|---|---|---|---|---|
-| 1 | `inlet_temp_c` | CBMM PLC / HMI | Tier B · Live Machine | `5.0 – 15.0 °C` | Hold last good (max 5 min) |
-| 2 | `cream_flow_kg_hr` | CBMM Mass Flow Meter | Tier B · Live Machine | `0 – 6,000 kg/hr` | **`< 500 kg/hr` = Line Idle / CIP (skip inference)** |
-| 3 | `churn_rpm` | CBMM Cylinder VFD | Tier B · Live Machine | `0 – 1,800 RPM` | **`< 300 RPM` = Line Idle (skip inference)** |
-| 4 | `work1_rpm` | CBMM Working-1 VFD | Tier B · Live Machine | `0 – 70 RPM` | Hold last good (max 2 min) |
-| 5 | `vacuum_bar` | CBMM Vacuum Transmitter | Tier B · Live Machine | `0.00 – 1.20 bar` | Hold last good (max 5 min) |
-| 6 | `bm_circ_temp_c` | CBMM BM Cooler RTD | Tier B · Live Machine | `0.5 – 10.0 °C` | Hold last good (max 5 min) |
-| 7 | `wash_water_temp_c` | CBMM Wash Water RTD | Tier B · Live Machine | `0.5 – 10.0 °C` | Hold last good (max 5 min) |
-| 8 | `pump_pct_clean` | CBMM Brine/Moisture VFD | Tier B · Live Machine | `0 – 100 %` | Force `0.0` when `is_tb == 0` (White Butter) |
-| 9 | `scada_chilled_supply_c` | MIS SQL (`TT8317.101`) | Tier A · Confirmed SQL | `0.5 – 10.0 °C` | Fallback to `3.10 °C` (rolling median) |
-| 10 | `crt_fat_pct` | CRT Tank Spec / Lab | Optional Pre-Shift | `32.0 – 45.0 %` | Fallback to `38.5 %` (zero pipeline stall) |
-| — | `is_line1` | Endpoint / PLC Tag | Mode Flag | `1` (L1) or `0` (L2) | Derived from PLC source |
-| — | `is_tb` | Recipe Tag / Pump > 2% | Mode Flag | `1` (TB) or `0` (WB) | Derived from active recipe |
-
-> **Zero Data Leakage Rule:** Never pass finished-butter outputs (`butter_temp_c`, `salt_pct`, `color`) into `X`.  
-> **Zero Live LIMS Dependency:** Live lab moisture is **not** required at inference time.
+| 1 | `inlet_temp_c` | CBMM PLC / HMI | Tier B | `5.0 – 15.0 °C` | Hold last good (max 5 min) |
+| 2 | `cream_flow_kg_hr` | CBMM Mass Flow Meter | Tier B | `0 – 6,000 kg/hr` | **`< 500 kg/hr` = Line Idle / CIP (skip inference)** |
+| 3 | `churn_rpm` | CBMM Cylinder VFD | Tier B | `0 – 1,800 RPM` | **`< 300 RPM` = Line Idle (skip inference)** |
+| 4 | `work1_rpm` | CBMM Working-1 VFD | Tier B | `0 – 70 RPM` | Hold last good (max 2 min) |
+| 5 | `vacuum_bar` | CBMM Vacuum Transmitter | Tier B | `0.00 – 1.20 bar` | Hold last good (max 5 min) |
+| 6 | `bm_circ_temp_c` | CBMM BM Cooler RTD | Tier B | `0.5 – 10.0 °C` | Hold last good (max 5 min) |
+| 7 | `wash_water_temp_c` | CBMM Wash Water RTD | Tier B | `0.5 – 10.0 °C` | Hold last good (max 5 min) |
+| 8 | `pump_pct_clean` | CBMM Brine/Moisture VFD | Tier B | `0 – 100 %` | **Force `0.0` when `is_tb == 0` (White Butter)** |
+| 9 | `scada_chilled_supply_c` | MIS SQL (`TT8317.101`) | Tier A | `0.5 – 10.0 °C` | Fallback to `3.10 °C` |
+| 10 | `crt_fat_pct` | CRT Tank Spec / Lab | Optional | `32.0 – 45.0 %` | Fallback to `38.5 %` (never stall pipeline) |
+| — | `is_line1` | PLC Endpoint | Mode | `1` (L1) / `0` (L2) | Derived from PLC source |
+| — | `is_tb` | Recipe / Pump > 2% | Mode | `1` (TB) / `0` (WB) | Derived from active recipe |
 
 ### 3.2 Exact 15-Feature Vector Construction (Must Match Training 1-for-1)
-
-Compute these 3 derived physics ratios in your inference service before passing the 15-element array to any of the 4 models:
 
 ```python
 flow = max(500.0, float(inp["cream_flow_kg_hr"]))
@@ -89,66 +86,64 @@ work_agitation = (w1 * rpm) / 50000.0
 effective_dosing = pump * (w1 / 41.0) if is_tb == 1 else (w1 - 43.0) * 1.5
 
 x_vec = [
-    int(inp["is_line1"]),
-    is_tb,
-    float(inp["inlet_temp_c"]),
-    flow,
-    rpm,
-    w1,
-    float(inp["vacuum_bar"]),
-    float(inp["bm_circ_temp_c"]),
-    float(inp["wash_water_temp_c"]),
-    pump,
-    float(inp["scada_chilled_supply_c"]),
-    float(inp["crt_fat_pct"]),
-    rpm_per_flow,
-    work_agitation,
-    effective_dosing,
+    int(inp["is_line1"]), is_tb, float(inp["inlet_temp_c"]), flow, rpm, w1,
+    float(inp["vacuum_bar"]), float(inp["bm_circ_temp_c"]), float(inp["wash_water_temp_c"]),
+    pump, float(inp["scada_chilled_supply_c"]), float(inp["crt_fat_pct"]),
+    rpm_per_flow, work_agitation, effective_dosing,
 ]
 ```
 
-### 3.3 Deviation Amplification ($\alpha$)
+### 3.3 Inference + Amplification (`predictWith()` Logic)
 
-Tree ensembles average multiple trees, which shrinks extreme predictions toward the `15.78%` plant mean. Each model includes calibrated amplification parameters (`amp[model_key]`):
+- **Tree traversal (`rf`, `gbt`, `cart`):** Replace any `NaN` with `model["medians"][i]`. Walk `node = node["l"] if x[node["f"]] <= node["t"] else node["r"]` until `"v"` is present.
+  - `rf`: average of all 45 trees.
+  - `gbt`: `base + lr * sum(tree_outputs)`.
+  - `cart`: single tree output.
+- **Linear (`ridge`):** `intercept + sum(coef[i] * ((x[i] - means[i]) / (stds[i] or 1)))`.
+- **Amplification:** `y_amp = amp["mu_y"] + alpha * (y_raw - amp["mu_pred"])` (where `alpha` defaults to `amp["alpha"]`, or a backend-configured override).
 
-$$\hat{y}_{\text{amp}} = \mu_y + \alpha \cdot (\hat{y}_{\text{raw}} - \mu_{\text{pred}})$$
+### 3.4 Expected Output Payload to OG Dashboard
 
-- Default calibrated values (`1.99×` RF, `2.22×` GBT, `2.25×` Ridge, `1.71×` CART) match historical dip/breach amplitudes (`±0.058%` RF full-data MAE).
-- **Production Tuning Note:** Because amplification scales both signal and unseen-day sensor noise, consider exposing `alpha` as a backend config parameter (e.g., `1.3× – 1.5×` for conservative live alerting vs. full calibrated `alpha` for aggressive breach detection).
-
-### 3.4 Two-Sided Target Band & Control Advisor Logic
-
-- **Target Band:** **`15.81% – 15.92%`** (Sweet spot `15.86%`; hard FSSAI legal ceiling `16.00%`).
-  - `< 15.81%`: **Too Dry (Fat Giveaway)** → Advisor searches upward adjustments.
-  - `15.81% – 15.92%`: **On Target** → `Hold steady`.
-  - `15.92% – 16.00%`: **High Buffer (Caution)** → Advisor trims dosing downward.
-  - `> 16.00%`: **Legal Breach Risk** → Urgent downward adjustment.
-- Reference implementation of the greedy coordinate search + coupled Golden anchor fallback is in `computeControlPlan()` inside `dashboards/moisture_predictor_100pct.html`.
+```json
+{
+  "line": "L1",
+  "product": "TB",
+  "model": "rf",
+  "predicted_moisture": 15.74,
+  "status": "BELOW_TARGET",
+  "target_band": [15.81, 15.92],
+  "legal_limit": 16.00,
+  "recommended_adjustments": [
+    { "key": "pump_pct_clean", "action": "Increase", "from": 22.4, "to": 35.0, "unit": "%" },
+    { "key": "work1_rpm", "action": "Increase", "from": 36, "to": 40, "unit": "RPM" }
+  ]
+}
+```
+- **Status thresholds:** `< 15.81` = `BELOW_TARGET` (lift); `15.81 – 15.92` = `ON_TARGET` (hold steady); `15.92 – 16.00` = `HIGH_BUFFER` (trim down); `> 16.00` = `BREACH_RISK` (urgent reduce).
+- Port `computeControlPlan()` from `dashboards/moisture_predictor_100pct.html` for the exact greedy multi-step coordinate search + coupled Golden anchor fallback.
 
 ---
 
 ## 4. Flexible Retraining & Champion-Challenger Workflow
 
-All 4 algorithms in `src/ml_models.py` are pure-NumPy and retrain from scratch on `2,500–10,000+` rows in **10–45 seconds**. There is no need for fragile online `partial_fit` updates.
+All 4 algorithms in `src/ml_models.py` are pure-NumPy and retrain from scratch on `2,500–10,000+` rows in **10–45 seconds** (no fragile `partial_fit` needed).
 
-### Recommended Retraining Policy When Lab Data Arrives
-
-1. **Hourly / Per-Batch (When Lab Moisture Arrives):**
-   - **Do NOT retrain on 1–5 new rows** (prevents overfitting to single lab-test noise).
-   - Join the lab moisture value to the corresponding 30-min/hourly `X` record, log `|Actual_Lab - Predicted|` for live drift tracking, and append clean rows to `data/cbmm_hourly_enriched.csv` (or your SQL training view).
-2. **When to Trigger Full 4-Algorithm Retraining (Configurable):**
-   - **Scheduled:** **Weekly** or **Monthly** (recommended baseline for seasonal cream fat hardness shifts).
-   - **Mini-Batch / Batch-Wise:** Automatically after every **`50 – 100`** newly verified lab-matched production hours.
-   - **Drift-Triggered:** Automatically if rolling 48-hour live MAE exceeds **`±0.12%`**.
-3. **Executing a Retrain:**
-   ```bash
-   pip install -r requirements.txt
-   python3 src/build_moisture_predictor_100pct.py
-   ```
-   This retrains **all 4 algorithms** on 100% of clean rows, computes **5-fold date-grouped CV MAE** (to test generalization on unseen calendar days) + **100% fit & amplification (`alpha`)**, and writes an updated `models/moisture_predictor_100pct_data.json`.
-4. **Champion-Challenger Gate Before Promotion:**
-   - Compare each algorithm's `cv_mae` on the updated dataset.
-   - Only promote the newly exported JSON to live inference if the winning model's `cv_mae` improves upon or stays within tolerance of the current production model and passes the sanity checks (`Dry < 15.81%`, `Golden ∈ [15.81%, 15.92%]`, `5 Sep Breach > 16.00%`).
+1. **Hourly / Per-Lab-Result (Log & Score Only — Do NOT Retrain on 1 Row):**
+   - Join each new lab `moisture_pct` to its matching 30-min/hourly `X` snapshot, log `|Actual - Predicted|` for drift monitoring, and append clean rows (`is_quarantined = False`) to `data/cbmm_hourly_enriched.csv`.
+2. **Retraining Triggers (Configurable):**
+   - **Scheduled:** **Weekly** or **Monthly** (handles seasonal milkfat hardness shifts).
+   - **Mini-Batch / Batch-Wise:** Every **`50 – 100`** newly verified lab-matched rows.
+   - **Drift-Triggered:** Whenever rolling 48-hour live MAE exceeds **`±0.12%`**.
+3. **How to Retrain & Adjust Amplification (`alpha`):**
+   - Optional: adjust `alpha` logic in `src/build_moisture_predictor_100pct.py` (lines 130–132).
+   - Run:
+     ```bash
+     pip install -r requirements.txt
+     python3 src/build_moisture_predictor_100pct.py
+     ```
+   - This retrains all 4 models on 100% of clean rows, computes **5-fold date-grouped CV MAE** + **100% fit**, and overwrites `models/moisture_predictor_100pct_data.json`.
+4. **Champion-Challenger Gate:**
+   - Compare `cv_mae` across all 4 models in `bench`. Promote the new `models/moisture_predictor_100pct_data.json` only if the winning model passes sanity checks (`Dry < 15.81%`, `Golden ∈ [15.81%, 15.92%]`, `5 Sep Breach > 16.00%`) and beats/matches the outgoing `cv_mae`.
 
 ---
 
