@@ -1,6 +1,8 @@
 # Banas-III Butter Moisture Predictor & Golden Batch Optimization — AI Agent & Engineering Handoff
 
 > **Audience:** Downstream AI coding agents and backend/data engineers integrating this ML system into the existing **OG Plant Dashboard** and **30-minute live data pipeline** for **Banas Dairy — Butter Plant 3 (Palanpur, Gujarat)** (CBMM Lines 1 & 2, Table Butter & White Butter).
+>
+> **Full Knowledge Base:** For the complete reasoning behind every decision and full project context, read [`README.md`](README.md), [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md), [`docs/DATA_AND_DOMAIN_KNOWLEDGE.md`](docs/DATA_AND_DOMAIN_KNOWLEDGE.md), [`docs/MODELING_AND_CONTROL_ARCHITECTURE.md`](docs/MODELING_AND_CONTROL_ARCHITECTURE.md), and [`docs/FACTORY_DEPLOYMENT_PLAN.md`](docs/FACTORY_DEPLOYMENT_PLAN.md).
 
 ---
 
