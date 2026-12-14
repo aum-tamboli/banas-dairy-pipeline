@@ -11,6 +11,7 @@ Every engineering decision, domain rule, data transformation, model trade-off, a
 | Document | Purpose |
 |---|---|
 | **[`HANDOFF.md`](HANDOFF.md)** | Concise AI-agent & backend integration contract (30-minute inference payload, exact 15-feature vector, JSON model traversal, retraining & Champion-Challenger workflow). |
+| **[`docs/walkthrough.md`](docs/walkthrough.md)** | **Detailed Chronological Walkthrough** — step-by-step narrative of everything done from the 43 raw messy plant files through data cleaning, iterations, bug fixes, and both final dashboards. |
 | **[`docs/DECISION_LOG.md`](docs/DECISION_LOG.md)** | **Complete Decision & Reasoning Log** — every major data, ML, control, UX, and deployment decision we made, what alternatives were rejected, **why** each choice was made, and its exact consequences/trade-offs. |
 | **[`docs/DATA_AND_DOMAIN_KNOWLEDGE.md`](docs/DATA_AND_DOMAIN_KNOWLEDGE.md)** | Dairy process physics (Banas-III Butter Section), acronym glossary, raw-to-processed dataset lineage, the 4 real data traps & quarantine rules, all 6 batch-wise target bell curves, Line 1 vs Line 2 audit, and `₹0.96 Cr/yr` ROI math. |
 | **[`docs/MODELING_AND_CONTROL_ARCHITECTURE.md`](docs/MODELING_AND_CONTROL_ARCHITECTURE.md)** | Feature engineering (10 upstream `X` + 3 physics ratios), pure-NumPy 4-algorithm suite (`RF`, `GBT`, `Ridge`, `CART`), date-grouped CV vs 100%-data fit, deviation amplification ($\alpha$), Two-Sided Control Advisor (`computeControlPlan`), and Golden Batch scoring. |
